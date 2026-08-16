@@ -1,0 +1,55 @@
+name: Build & Upload DMG Artifact
+on:
+  workflow_dispatch:
+env:
+  CI: true
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          gem install fastlane
+          bundle install
+          pip install setuptools
+          npm install https://github.com/PlayCover/create-dmg
+
+      - name: Update Carthage dependencies
+        shell: bash
+        run: carthage update --use-xcframeworks
+
+      - name: Build app (ad-hoc signed)
+        shell: bash
+        run: |
+          xcodebuild \
+            -project PlayCover.xcodeproj \
+            -scheme PlayCover \
+            -configuration Nightly \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath .derivedData \
+            CODE_SIGN_IDENTITY="-" \
+            FASTMODE=1 \
+            build
+
+      - name: Package app into .app bundle
+        shell: bash
+        run: |
+          mkdir -p output
+          cp -R "$(find .derivedData/Build/Products -name 'PlayCover.app' -type d | head -n 1)" output/PlayCover.app
+
+      - name: Create DMG
+        shell: bash
+        run: |
+          npx create-dmg ./output/PlayCover.app ./output
+          mv ./output/*.dmg ./output/PlayCover_${{ github.run_number }}.dmg
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: PlayCover_${{ github.run_number }}.dmg
+          path: output/PlayCover_${{ github.run_number }}.dmg
+          if-no-files-found: error
